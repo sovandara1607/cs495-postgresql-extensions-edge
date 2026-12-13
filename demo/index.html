@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PostgreSQL WASM &amp; Extension Workbench</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "@electric-sql/pglite": "/node_modules/@electric-sql/pglite/dist/index.js",
+        "@electric-sql/pglite-pgvector": "/node_modules/@electric-sql/pglite-pgvector/dist/index.js",
+        "@electric-sql/pglite/contrib/pg_trgm": "/node_modules/@electric-sql/pglite/dist/contrib/pg_trgm.js",
+        "@electric-sql/pglite/contrib/citext": "/node_modules/@electric-sql/pglite/dist/contrib/citext.js",
+        "@electric-sql/pglite/contrib/pgcrypto": "/node_modules/@electric-sql/pglite/dist/contrib/pgcrypto.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --canvas: #FFFFFF;
+      --sidebar: #F6F8FA;
+      --border: #D0D7DE;
+      --border-muted: #E6EBF1;
+      --ink: #1F2328;
+      --muted: #59636E;
+      --accent: #0969DA;
+      --accent-hover: #0550AE;
+      --accent-tint: #EFF6FF;
+      --ok: #1A7F37;
+      --ok-bg: #DAFBE1;
+      --warn: #9A6700;
+      --warn-bg: #FFF8C5;
+      --err: #CF222E;
+      --err-bg: #FFEBE9;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Top Reference Bar */
+    .ref-header {
+      border-bottom: 1px solid var(--border);
+      background: var(--sidebar);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .ref-title-wrap h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .ref-crumb {
+      margin-top: 2px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .kv-box {
+      padding: 4px 9px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--canvas);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+
+    .kv-box .k {
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .kv-box.ok { border-color: #82CFA0; background: var(--ok-bg); color: var(--ok); }
+    .kv-box.warn { border-color: #E5C56B; background: var(--warn-bg); color: var(--warn); }
+    .kv-box.err { border-color: #F4A9A8; background: var(--err-bg); color: var(--err); }
+
+    .btn-reset {
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--canvas);
+      color: var(--err);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-reset:hover:not(:disabled) {
+      background: var(--err-bg);
+      border-color: #F4A9A8;
+    }
+
+    /* Two-Pane Technical Reference Shell */
+    .workspace {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      min-height: calc(100vh - 67px);
+    }
+
+    @media (max-width: 820px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        min-height: auto;
+      }
+    }
+
+    .module-nav {
+      border-right: 1px solid var(--border);
+      background: var(--sidebar);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    @media (max-width: 820px) {
+      .module-nav {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+    }
+
+    .nav-caption {
+      padding: 4px 10px 6px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-btn:hover { background: #EAEFF4; }
+
+    .nav-btn.active {
+      background: var(--canvas);
+      border-color: var(--border);
+      border-left: 3px solid var(--accent);
+      padding-left: 8px;
+    }
+
+    .nav-btn .nav-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .nav-btn .nav-sub {
+      font-family: var(--mono);
+      font-size: 0.73rem;
+      color: var(--muted);
+    }
+
+    /* Right Active Pane */
+    .detail-pane {
+      padding: 22px 26px 40px;
+      max-width: 980px;
+    }
+
+    .module-panel { display: none; }
+    .module-panel.active { display: block; }
+
+    .mod-header {
+      border-bottom: 1px solid var(--border-muted);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+
+    .mod-header h2 {
+      margin: 0 0 4px;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .mod-spec {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--sidebar);
+      color: var(--ink);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: #EAEFF4;
+      border-color: #B8C1CC;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn.active {
+      border-color: var(--accent);
+      background: var(--accent-tint);
+      color: var(--accent);
+    }
+
+    .btn.danger { color: var(--err); }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Sub-tabs inside Module 02 */
+    .ext-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 16px;
+    }
+
+    .ext-tab-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--sidebar);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .ext-tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .ext-pane { display: none; }
+    .ext-pane.active { display: block; }
+
+    /* Metric Grid */
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .stat-cell {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 11px;
+      background: var(--sidebar);
+    }
+
+    .stat-cell .label {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .stat-cell .val {
+      font-family: var(--mono);
+      font-size: 0.96rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      word-break: break-word;
+    }
+
+    /* Code / SQL Blocks */
+    .section-label {
+      margin: 14px 0 6px;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    pre.sql-block,
+    pre.plan-block {
+      margin: 0 0 14px;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--sidebar);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      line-height: 1.45;
+      overflow-x: auto;
+      color: var(--ink);
+      white-space: pre;
+    }
+
+    /* Technical Tables */
+    .tbl-wrap {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow-x: auto;
+      margin-bottom: 14px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    th, td {
+      padding: 7px 11px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-muted);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--sidebar);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    td.mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      word-break: break-all;
+    }
+
+    tr.ext-added td {
+      background: var(--accent-tint);
+      color: var(--ink);
+    }
+
+    .tag-ext {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border: 1px solid #9EC5FE;
+      border-radius: 4px;
+      background: var(--canvas);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .badge-state {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .badge-state.on { background: var(--ok-bg); color: var(--ok); }
+    .badge-state.off { background: var(--warn-bg); color: var(--warn); }
+
+    .ref-note {
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      background: var(--sidebar);
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .form-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .input-ctrl,
+    .select-ctrl {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--canvas);
+      color: var(--ink);
+      font-size: 0.86rem;
+    }
+
+    .input-ctrl {
+      flex: 1;
+      min-width: 210px;
+      font-family: var(--mono);
+    }
+
+    textarea.sql-input {
+      width: 100%;
+      min-height: 135px;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--sidebar);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      line-height: 1.45;
+      resize: vertical;
+      margin-bottom: 10px;
+    }
+
+    .err-box {
+      padding: 9px 12px;
+      border: 1px solid #F4A9A8;
+      border-radius: 4px;
+      background: var(--err-bg);
+      color: var(--err);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <header class="ref-header">
+    <div class="ref-title-wrap">
+      <h1>PostgreSQL WASM &amp; Extension Workbench</h1>
+      <div class="ref-crumb">CS495 / Topic 2 / PGlite (WASM) + pg_trgm + citext + pgcrypto + pgvector</div>
+    </div>
+    <div class="telemetry-strip">
+      <span id="engineKv" class="kv-box warn"><span class="k">ENGINE:</span>booting...</span>
+      <span id="extKv" class="kv-box warn"><span class="k">EXTENSIONS:</span>0/4 loaded</span>
+      <span id="lsnKv" class="kv-box"><span class="k">WAL LSN:</span>-</span>
+      <span id="netKv" class="kv-box ok"><span class="k">NET:</span>online</span>
+      <button id="resetBtn" class="btn-reset" type="button" disabled>Reset</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <nav class="module-nav" aria-label="Workbench Modules">
+      <div class="nav-caption">Modules</div>
+      <button class="nav-btn active" data-mod="mod1" type="button">
+        <span class="nav-name">01 · Runtime &amp; pg_am</span>
+        <span class="nav-sub">WASM single-user + core AMs</span>
+      </button>
+      <button class="nav-btn" data-mod="mod2" type="button">
+        <span class="nav-name">02 · Popular Extensions</span>
+        <span class="nav-sub">pg_trgm, citext, pgcrypto, vector</span>
+      </button>
+      <button class="nav-btn" data-mod="mod3" type="button">
+        <span class="nav-name">03 · Query Plan &amp; Benchmark</span>
+        <span class="nav-sub">&lt;-&gt; scan, EXPLAIN, 50x bench</span>
+      </button>
+      <button class="nav-btn" data-mod="mod4" type="button">
+        <span class="nav-name">04 · WAL &amp; Offline Durability</span>
+        <span class="nav-sub">IndexedDB commit + LSN diff</span>
+      </button>
+      <button class="nav-btn" data-mod="mod5" type="button">
+        <span class="nav-name">05 · SQL Shell</span>
+        <span class="nav-sub">Direct catalog execution</span>
+      </button>
+    </nav>
+
+    <main class="detail-pane">
+      <!-- Module 01 -->
+      <section id="mod1" class="module-panel active">
+        <div class="mod-header">
+          <h2>01 · Runtime &amp; Core Access Methods (<code>pg_am</code>)</h2>
+          <p class="mod-spec">Verifies PostgreSQL executing in-process via WebAssembly (single-user mode, zero external server) and reads the core <code>pg_am</code> catalog.</p>
+        </div>
+
+        <div class="toolbar">
+          <button id="btnInspectRuntime" class="btn primary" type="button" disabled>Inspect Runtime</button>
+        </div>
+
+        <div id="m1Metrics" class="kv-grid"></div>
+
+        <div class="section-label">SQL Executed</div>
+        <pre id="m1Sql" class="sql-block">SELECT version(), current_database(), pg_current_wal_lsn()::text AS wal_lsn;
+SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;</pre>
+
+        <div class="section-label">System Catalog: <code>pg_am</code></div>
+        <div id="m1Table" class="tbl-wrap"></div>
+      </section>
+
+      <!-- Module 02: 4 Widely Used Real-World Extensions -->
+      <section id="mod2" class="module-panel">
+        <div class="mod-header">
+          <h2>02 · Popular Real-World Extensions (Zero C Compilation Needed)</h2>
+          <p class="mod-spec">Install and test four of the most widely used PostgreSQL extensions—<code>pg_trgm</code>, <code>citext</code>, <code>pgcrypto</code>, and <code>pgvector</code>—live inside browser WASM.</p>
+        </div>
+
+        <div class="toolbar">
+          <button id="btnLoadAll4" class="btn primary" type="button" disabled>Load All 4 Extensions</button>
+          <button id="btnUnloadAll4" class="btn danger" type="button" disabled>Unload All 4</button>
+        </div>
+
+        <div class="section-label">Extension Registry Status (<code>pg_extension</code>)</div>
+        <div id="m2RegistryTable" class="tbl-wrap"></div>
+
+        <div class="ext-tabs" role="tablist">
+          <button class="ext-tab-btn active" data-ext="trgm" type="button">pg_trgm (Fuzzy Search)</button>
+          <button class="ext-tab-btn" data-ext="citext" type="button">citext (Case-Insensitive)</button>
+          <button class="ext-tab-btn" data-ext="pgcrypto" type="button">pgcrypto (Hashing)</button>
+          <button class="ext-tab-btn" data-ext="pgvector" type="button">pgvector (Catalog Diff)</button>
+        </div>
+
+        <!-- Tab 1: pg_trgm -->
+        <div id="ext-trgm" class="ext-pane active">
+          <div class="ref-note">
+            <strong>Real-world use:</strong> Typo-tolerant search bars. Standard <code>ILIKE</code> fails when a user mistypes <code>"hyperdrv"</code>; <code>pg_trgm</code> computes trigram similarity and still finds <code>Cloudflare Hyperdrive</code>.
+          </div>
+          <div class="form-inline">
+            <input id="trgmInput" class="input-ctrl" type="text" value="hyperdrv" placeholder="Type with typos (e.g. hyperdrv, pgvctor)" disabled />
+            <button class="btn trgm-preset" data-q="hyperdrv" type="button" disabled>"hyperdrv"</button>
+            <button class="btn trgm-preset" data-q="pgvctor" type="button" disabled>"pgvctor"</button>
+            <button class="btn trgm-preset" data-q="spok" type="button" disabled>"spok"</button>
+            <button id="btnRunTrgm" class="btn primary" type="button" disabled>Run similarity()</button>
+          </div>
+          <div class="section-label">SQL Executed</div>
+          <pre id="trgmSql" class="sql-block"></pre>
+          <div id="trgmResultLabel" class="section-label">Result</div>
+          <div id="trgmTable" class="tbl-wrap"></div>
+        </div>
+
+        <!-- Tab 2: citext -->
+        <div id="ext-citext" class="ext-pane">
+          <div class="ref-note">
+            <strong>Real-world use:</strong> Usernames &amp; emails. Instead of repeating <code>LOWER(email) = LOWER($1)</code> everywhere, the <code>CITEXT</code> data type handles case-insensitive equality and <code>UNIQUE</code> constraints automatically.
+          </div>
+          <div class="form-inline">
+            <input id="citextInput" class="input-ctrl" type="text" value="Admin@CS495.EDU" placeholder="e.g. Admin@CS495.EDU" disabled />
+            <button id="btnRunCitext" class="btn primary" type="button" disabled>Compare TEXT vs. CITEXT</button>
+          </div>
+          <div class="section-label">SQL Executed</div>
+          <pre id="citextSql" class="sql-block"></pre>
+          <div id="citextResultLabel" class="section-label">Result</div>
+          <div id="citextTable" class="tbl-wrap"></div>
+        </div>
+
+        <!-- Tab 3: pgcrypto -->
+        <div id="ext-pgcrypto" class="ext-pane">
+          <div class="ref-note">
+            <strong>Real-world use:</strong> In-database password hashing (bcrypt via <code>gen_salt('bf')</code> + <code>crypt()</code>) and cryptographic digests (<code>SHA-256</code>) inside PostgreSQL transactions.
+          </div>
+          <div class="form-inline">
+            <input id="cryptoInput" class="input-ctrl" type="text" value="cs495-midterm" placeholder="Password or secret string" disabled />
+            <button id="btnRunCrypto" class="btn primary" type="button" disabled>Hash &amp; Verify</button>
+          </div>
+          <div class="section-label">SQL Executed</div>
+          <pre id="cryptoSql" class="sql-block"></pre>
+          <div id="cryptoResultLabel" class="section-label">Result</div>
+          <div id="cryptoTable" class="tbl-wrap"></div>
+        </div>
+
+        <!-- Tab 4: pgvector catalog diff -->
+        <div id="ext-pgvector" class="ext-pane">
+          <div class="ref-note">
+            <strong>Real-world use:</strong> AI embeddings &amp; similarity search. Loading <code>vector</code> dynamically registers two new Index Access Methods (<code>hnsw</code>, <code>ivfflat</code>) in <code>pg_am</code> and the <code>vector</code> type in <code>pg_type</code>.
+          </div>
+          <div class="toolbar">
+            <button id="btnLoadVector" class="btn primary" type="button" disabled>CREATE EXTENSION vector</button>
+            <button id="btnUnloadVector" class="btn danger" type="button" disabled>DROP EXTENSION vector</button>
+          </div>
+          <div class="section-label">Access Methods (<code>pg_am</code>) — Look for <code>hnsw</code> &amp; <code>ivfflat</code></div>
+          <div id="m2AmTable" class="tbl-wrap"></div>
+          <div class="section-label">Registered Type (<code>pg_type WHERE typname = 'vector'</code>)</div>
+          <div id="m2TypeTable" class="tbl-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Module 03 -->
+      <section id="mod3" class="module-panel">
+        <div class="mod-header">
+          <h2>03 · Vector Nearest-Neighbor Query Plan &amp; 50-Query Benchmark</h2>
+          <p class="mod-spec">Executes L2 distance (<code>&lt;-&gt;</code>) queries over an 8-row systems corpus (<code>vector(4)</code>), inspects <code>EXPLAIN ANALYZE</code>, and benchmarks 50 consecutive local WASM queries.</p>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn query-preset active" data-vec="[0.9, 0.5, 0.2, 1.0]" type="button" disabled>Query: Storage &amp; Extensions</button>
+          <button class="btn query-preset" data-vec="[0.3, 0.4, 1.0, 0.5]" type="button" disabled>Query: Edge Distribution</button>
+          <button class="btn query-preset" data-vec="[0.6, 0.7, 1.0, 1.0]" type="button" disabled>Query: Edge + Extensions</button>
+          <button id="btnExplain" class="btn" type="button" disabled>Run EXPLAIN ANALYZE</button>
+          <button id="btnBenchmark" class="btn primary" type="button" disabled>Run 50-Query Benchmark</button>
+        </div>
+
+        <div class="ref-note">
+          Baseline reference (Neon / Cloudflare Hyperdrive Docs): establishing a fresh cross-region direct TCP + TLS + Postgres auth handshake typically costs <strong>100–300 ms</strong> before the first SQL statement runs. Compare with local in-process WASM execution below.
+        </div>
+
+        <div id="m3BenchMetrics" class="kv-grid" style="display: none;"></div>
+
+        <div class="section-label">SQL Executed</div>
+        <pre id="m3Sql" class="sql-block"></pre>
+
+        <div class="section-label">Top 4 Nearest Components (<code>sys_docs</code>)</div>
+        <div id="m3ResultsTable" class="tbl-wrap"></div>
+
+        <div id="m3ExplainWrap" style="display: none;">
+          <div class="section-label">Execution Plan (<code>EXPLAIN ANALYZE</code>)</div>
+          <pre id="m3ExplainOut" class="plan-block"></pre>
+        </div>
+      </section>
+
+      <!-- Module 04 -->
+      <section id="mod4" class="module-panel">
+        <div class="mod-header">
+          <h2>04 · WAL Advancement &amp; Offline IndexedDB Durability</h2>
+          <p class="mod-spec">Commits an ACID <code>INSERT</code> to browser IndexedDB (<code>idb://cs495-pg-syslab</code>), observes <code>pg_current_wal_lsn()</code> advance, and survives reloads or offline mode.</p>
+        </div>
+
+        <form id="m4Form" class="form-inline">
+          <input id="m4Name" class="input-ctrl" type="text" placeholder="e.g. OrioleDB Table AM" maxlength="48" disabled />
+          <select id="m4Layer" class="select-ctrl" disabled>
+            <option value="Storage Engine">Storage Engine</option>
+            <option value="Index AM">Index AM</option>
+            <option value="Edge Runtime">Edge Runtime</option>
+            <option value="Custom">Custom</option>
+          </select>
+          <button id="m4CommitBtn" class="btn primary" type="submit" disabled>Commit INSERT</button>
+        </form>
+
+        <div class="ref-note">
+          Verification: commit a row, then reload the page or enable Chrome DevTools -&gt; Network -&gt; Offline and return to Module 04 to confirm the row and LSN persist with zero network requests.
+        </div>
+
+        <div id="m4DurabilityGrid" class="kv-grid"></div>
+
+        <div class="section-label">Persisted Table: <code>sys_docs</code></div>
+        <div id="m4Table" class="tbl-wrap"></div>
+      </section>
+
+      <!-- Module 05 -->
+      <section id="mod5" class="module-panel">
+        <div class="mod-header">
+          <h2>05 · Direct SQL Shell</h2>
+          <p class="mod-spec">Execute arbitrary SQL against the active single-user PGlite instance (<code>Cmd/Ctrl + Enter</code>).</p>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn sql-shortcut" data-sql="SELECT extname, extversion FROM pg_extension ORDER BY extname;" type="button" disabled>pg_extension</button>
+          <button class="btn sql-shortcut" data-sql="SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;" type="button" disabled>pg_am</button>
+          <button class="btn sql-shortcut" data-sql="SELECT typname, typlen, typcategory FROM pg_type WHERE typname IN ('vector', 'citext');" type="button" disabled>pg_type (ext)</button>
+          <button class="btn sql-shortcut" data-sql="SELECT version(), pg_current_wal_lsn()::text AS wal_lsn;" type="button" disabled>WAL LSN &amp; Version</button>
+          <button id="m5ExecBtn" class="btn primary" type="button" disabled>Execute</button>
+        </div>
+
+        <textarea id="m5Editor" class="sql-input" spellcheck="false"></textarea>
+        <div id="m5Meta" class="section-label" style="margin-top: 4px;">Output</div>
+        <div id="m5Output"></div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module">
+    import { PGlite } from '@electric-sql/pglite';
+    import { vector } from '@electric-sql/pglite-pgvector';
+    import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+    import { citext } from '@electric-sql/pglite/contrib/citext';
+    import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+
+    const SEED_ROWS = [
+      { component: 'HNSW Index Access Method', layer: 'Index AM', vec: '[0.2, 1.0, 0.2, 1.0]' },
+      { component: 'Table Access Method (PG 12+)', layer: 'Storage Engine', vec: '[1.0, 0.3, 0.2, 1.0]' },
+      { component: 'Foreign Data Wrapper (SQL/MED)', layer: 'External Access', vec: '[0.3, 0.8, 0.4, 1.0]' },
+      { component: 'Write-Ahead Log (WAL)', layer: 'Core Durability', vec: '[1.0, 0.2, 0.3, 0.2]' },
+      { component: 'Cloudflare Hyperdrive', layer: 'Edge Proxy', vec: '[0.1, 0.4, 1.0, 0.2]' },
+      { component: 'Neon Pageserver / Safekeepers', layer: 'Serverless Cloud', vec: '[0.8, 0.3, 0.9, 0.4]' },
+      { component: 'pgEdge Spock Multi-Master', layer: 'Edge Replication', vec: '[0.4, 0.3, 1.0, 0.9]' },
+      { component: 'PGlite + pgvector (WASM)', layer: 'Embedded Edge', vec: '[0.6, 0.7, 1.0, 1.0]' },
+    ];
+
+    const POPULAR_EXTS = [
+      { extname: 'pg_trgm', purpose: 'Typo-tolerant trigram similarity & GIN/GiST text indexing' },
+      { extname: 'citext', purpose: 'Case-insensitive text type for emails & usernames' },
+      { extname: 'pgcrypto', purpose: 'In-DB bcrypt password hashing & SHA-256 digests' },
+      { extname: 'vector', purpose: 'pgvector embeddings, HNSW/IVFFlat Index AM, <-> search' },
+    ];
+
+    const LAYER_VECS = {
+      'Storage Engine': '[0.9, 0.4, 0.2, 1.0]',
+      'Index AM': '[0.3, 1.0, 0.3, 1.0]',
+      'Edge Runtime': '[0.5, 0.5, 1.0, 0.8]',
+      'Custom': '[0.7, 0.7, 0.9, 0.9]',
+    };
+
+    const engineKv = document.getElementById('engineKv');
+    const extKv = document.getElementById('extKv');
+    const lsnKv = document.getElementById('lsnKv');
+    const netKv = document.getElementById('netKv');
+    const resetBtn = document.getElementById('resetBtn');
+    const navBtns = [...document.querySelectorAll('.nav-btn')];
+    const modPanels = [...document.querySelectorAll('.module-panel')];
+
+    const btnInspectRuntime = document.getElementById('btnInspectRuntime');
+    const m1Metrics = document.getElementById('m1Metrics');
+    const m1Table = document.getElementById('m1Table');
+
+    const btnLoadAll4 = document.getElementById('btnLoadAll4');
+    const btnUnloadAll4 = document.getElementById('btnUnloadAll4');
+    const m2RegistryTable = document.getElementById('m2RegistryTable');
+    const extTabBtns = [...document.querySelectorAll('.ext-tab-btn')];
+    const extPanes = [...document.querySelectorAll('.ext-pane')];
+
+    const trgmInput = document.getElementById('trgmInput');
+    const trgmPresets = [...document.querySelectorAll('.trgm-preset')];
+    const btnRunTrgm = document.getElementById('btnRunTrgm');
+    const trgmSql = document.getElementById('trgmSql');
+    const trgmResultLabel = document.getElementById('trgmResultLabel');
+    const trgmTable = document.getElementById('trgmTable');
+
+    const citextInput = document.getElementById('citextInput');
+    const btnRunCitext = document.getElementById('btnRunCitext');
+    const citextSql = document.getElementById('citextSql');
+    const citextResultLabel = document.getElementById('citextResultLabel');
+    const citextTable = document.getElementById('citextTable');
+
+    const cryptoInput = document.getElementById('cryptoInput');
+    const btnRunCrypto = document.getElementById('btnRunCrypto');
+    const cryptoSql = document.getElementById('cryptoSql');
+    const cryptoResultLabel = document.getElementById('cryptoResultLabel');
+    const cryptoTable = document.getElementById('cryptoTable');
+
+    const btnLoadVector = document.getElementById('btnLoadVector');
+    const btnUnloadVector = document.getElementById('btnUnloadVector');
+    const m2AmTable = document.getElementById('m2AmTable');
+    const m2TypeTable = document.getElementById('m2TypeTable');
+
+    const presetBtns = [...document.querySelectorAll('.query-preset')];
+    const btnExplain = document.getElementById('btnExplain');
+    const btnBenchmark = document.getElementById('btnBenchmark');
+    const m3BenchMetrics = document.getElementById('m3BenchMetrics');
+    const m3Sql = document.getElementById('m3Sql');
+    const m3ResultsTable = document.getElementById('m3ResultsTable');
+    const m3ExplainWrap = document.getElementById('m3ExplainWrap');
+    const m3ExplainOut = document.getElementById('m3ExplainOut');
+
+    const m4Form = document.getElementById('m4Form');
+    const m4Name = document.getElementById('m4Name');
+    const m4Layer = document.getElementById('m4Layer');
+    const m4CommitBtn = document.getElementById('m4CommitBtn');
+    const m4DurabilityGrid = document.getElementById('m4DurabilityGrid');
+    const m4Table = document.getElementById('m4Table');
+
+    const shortcutBtns = [...document.querySelectorAll('.sql-shortcut')];
+    const m5ExecBtn = document.getElementById('m5ExecBtn');
+    const m5Editor = document.getElementById('m5Editor');
+    const m5Meta = document.getElementById('m5Meta');
+    const m5Output = document.getElementById('m5Output');
+
+    let db = null;
+    let bootMs = 0;
+    let pgMajor = '19.0';
+    let loadedSet = new Set();
+    let activeVec = '[0.9, 0.5, 0.2, 1.0]';
+    let lastLsnBefore = '-';
+    let lastLsnAfter = '-';
+
+    function esc(v) {
+      return String(v)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+    }
+
+    function setKv(el, cls, key, val) {
+      el.className = `kv-box ${cls}`;
+      el.innerHTML = `<span class="k">${esc(key)}:</span>${esc(val)}`;
+    }
+
+    function updateNetworkKv() {
+      if (navigator.onLine) {
+        setKv(netKv, 'ok', 'NET', 'online');
+      } else {
+        setKv(netKv, 'warn', 'NET', 'offline');
+      }
+    }
+
+    window.addEventListener('online', updateNetworkKv);
+    window.addEventListener('offline', updateNetworkKv);
+    updateNetworkKv();
+
+    function renderHtmlTable(cols, rows, rowFormatter = null) {
+      if (!rows || rows.length === 0) {
+        return '<table><tbody><tr><td class="mono">(0 rows)</td></tr></tbody></table>';
+      }
+      const thead = `<thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>`;
+      const tbody = rows
+        .map((r) => {
+          const meta = rowFormatter ? rowFormatter(r) : { cls: '', cells: null };
+          const tds = meta.cells
+            ? meta.cells
+            : cols.map((c) => `<td class="mono">${r[c] == null ? 'NULL' : esc(r[c])}</td>`).join('');
+          return `<tr class="${meta.cls || ''}">${tds}</tr>`;
+        })
+        .join('');
+      return `<table>${thead}<tbody>${tbody}</tbody></table>`;
+    }
+
+    async function refreshTelemetry() {
+      const extRes = await db.query(
+        `SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_trgm', 'citext', 'pgcrypto', 'vector');`
+      );
+      loadedSet = new Set(extRes.rows.map((r) => r.extname));
+      const versionMap = new Map(extRes.rows.map((r) => [r.extname, r.extversion]));
+
+      const lsnRes = await db.query(`SELECT pg_current_wal_lsn()::text AS lsn;`);
+      const lsn = lsnRes.rows[0].lsn;
+
+      const count = loadedSet.size;
+      setKv(extKv, count === 4 ? 'ok' : count > 0 ? '' : 'warn', 'EXTENSIONS', `${count}/4 loaded`);
+      setKv(lsnKv, '', 'WAL LSN', lsn);
+
+      btnLoadAll4.disabled = !db || count === 4;
+      btnUnloadAll4.disabled = !db || count === 0;
+      btnLoadVector.disabled = !db || loadedSet.has('vector');
+      btnUnloadVector.disabled = !db || !loadedSet.has('vector');
+
+      return { lsn, versionMap };
+    }
+
+    async function ensureVectorAndSeed() {
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS vector;`);
+      const values = SEED_ROWS.map(
+        (r) => `('${r.component}', '${r.layer}', '${r.vec}')`
+      ).join(',\n  ');
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS sys_docs (
+          id SERIAL PRIMARY KEY,
+          component TEXT UNIQUE NOT NULL,
+          layer TEXT NOT NULL,
+          vec vector(4) NOT NULL
+        );
+        INSERT INTO sys_docs (component, layer, vec) VALUES
+          ${values}
+        ON CONFLICT (component) DO NOTHING;
+      `);
+    }
+
+    async function runMod1() {
+      const { lsn } = await refreshTelemetry();
+      const info = await db.query(
+        `SELECT version(), current_database() AS db, (SELECT count(*)::int FROM pg_available_extensions) AS avail_ext;`
+      );
+      const am = await db.query(`SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;`);
+      const r = info.rows[0];
+
+      m1Metrics.innerHTML = [
+        { label: 'Engine', val: `PG ${pgMajor} (WASM)` },
+        { label: 'Cold Boot', val: `${bootMs.toFixed(0)} ms` },
+        { label: 'Database', val: r.db },
+        { label: 'Available Extensions', val: `${r.avail_ext}` },
+        { label: 'Current WAL LSN', val: lsn },
+      ]
+        .map((m) => `<div class="stat-cell"><div class="label">${esc(m.label)}</div><div class="val">${esc(m.val)}</div></div>`)
+        .join('');
+
+      m1Table.innerHTML = renderHtmlTable(
+        ['amname', 'amtype', 'role'],
+        am.rows,
+        (row) => {
+          const isExt = row.amname === 'hnsw' || row.amname === 'ivfflat';
+          const role = row.amtype === 't' ? 'Table Access Method' : 'Index Access Method';
+          return {
+            cls: isExt ? 'ext-added' : '',
+            cells: `<td class="mono">${esc(row.amname)}${isExt ? '<span class="tag-ext">+ pgvector</span>' : ''}</td><td class="mono">${esc(row.amtype)}</td><td>${esc(role)}</td>`,
+          };
+        }
+      );
+    }
+
+    async function renderMod2RegistryAndVector() {
+      const { versionMap } = await refreshTelemetry();
+      m2RegistryTable.innerHTML = renderHtmlTable(
+        ['extension', 'status', 'version', 'purpose'],
+        POPULAR_EXTS,
+        (row) => {
+          const ver = versionMap.get(row.extname);
+          const badge = ver
+            ? '<span class="badge-state on">loaded</span>'
+            : '<span class="badge-state off">unloaded</span>';
+          return {
+            cls: ver ? 'ext-added' : '',
+            cells: `<td class="mono"><strong>${esc(row.extname)}</strong></td><td>${badge}</td><td class="mono">${ver ? esc(ver) : '-'}</td><td>${esc(row.purpose)}</td>`,
+          };
+        }
+      );
+
+      const am = await db.query(`SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;`);
+      const typ = await db.query(`SELECT typname, typlen, typcategory FROM pg_type WHERE typname = 'vector';`);
+
+      m2AmTable.innerHTML = renderHtmlTable(
+        ['amname', 'amtype', 'origin'],
+        am.rows,
+        (row) => {
+          const isExt = row.amname === 'hnsw' || row.amname === 'ivfflat';
+          return {
+            cls: isExt ? 'ext-added' : '',
+            cells: `<td class="mono">${esc(row.amname)}${isExt ? '<span class="tag-ext">+ extension</span>' : ''}</td><td class="mono">${esc(row.amtype)}</td><td class="mono">${isExt ? 'pgvector' : 'core'}</td>`,
+          };
+        }
+      );
+
+      m2TypeTable.innerHTML = renderHtmlTable(['typname', 'typlen', 'typcategory'], typ.rows);
+    }
+
+    async function runTrgmTest() {
+      const q = trgmInput.value.trim() || 'hyperdrv';
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`);
+      const sql = `SELECT name,
+       (name ILIKE '%' || $1 || '%') AS ilike_hit,
+       ROUND(similarity(name, $1)::numeric, 3) AS trgm_score
+FROM (VALUES
+  ('Cloudflare Hyperdrive'),
+  ('pgvector'),
+  ('pgEdge Spock'),
+  ('PostgreSQL WASM'),
+  ('ParadeDB pg_search')
+) AS t(name)
+ORDER BY trgm_score DESC;`;
+      trgmSql.textContent = `${sql}\n-- $1 = '${q}'`;
+
+      const t0 = performance.now();
+      const res = await db.query(sql, [q]);
+      const ms = performance.now() - t0;
+
+      trgmResultLabel.textContent = `Result (${ms.toFixed(2)} ms)`;
+      trgmTable.innerHTML = renderHtmlTable(['name', 'ilike_hit', 'trgm_score'], res.rows);
+      await renderMod2RegistryAndVector();
+    }
+
+    async function runCitextTest() {
+      const email = citextInput.value.trim() || 'Admin@CS495.EDU';
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS citext;`);
+      const sql = `SELECT $1 AS input_email,
+       'admin@cs495.edu' AS stored_email,
+       ($1::text = 'admin@cs495.edu'::text) AS plain_text_match,
+       ($1::citext = 'admin@cs495.edu'::citext) AS citext_match;`;
+      citextSql.textContent = `${sql}\n-- $1 = '${email}'`;
+
+      const t0 = performance.now();
+      const res = await db.query(sql, [email]);
+      const ms = performance.now() - t0;
+
+      citextResultLabel.textContent = `Result (${ms.toFixed(2)} ms)`;
+      citextTable.innerHTML = renderHtmlTable(
+        ['input_email', 'stored_email', 'plain_text_match', 'citext_match'],
+        res.rows
+      );
+      await renderMod2RegistryAndVector();
+    }
+
+    async function runCryptoTest() {
+      const pw = cryptoInput.value || 'cs495-midterm';
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
+      const sql = `WITH hashed AS (
+  SELECT crypt($1, gen_salt('bf')) AS bcrypt_hash
+)
+SELECT bcrypt_hash,
+       (bcrypt_hash = crypt($1, bcrypt_hash)) AS right_password_ok,
+       (bcrypt_hash = crypt('wrong-password', bcrypt_hash)) AS wrong_password_ok,
+       encode(digest($1, 'sha256'), 'hex') AS sha256_hex
+FROM hashed;`;
+      cryptoSql.textContent = `${sql}\n-- $1 = '${pw}'`;
+
+      const t0 = performance.now();
+      const res = await db.query(sql, [pw]);
+      const ms = performance.now() - t0;
+
+      cryptoResultLabel.textContent = `Result (${ms.toFixed(2)} ms)`;
+      cryptoTable.innerHTML = renderHtmlTable(
+        ['bcrypt_hash', 'right_password_ok', 'wrong_password_ok', 'sha256_hex'],
+        res.rows
+      );
+      await renderMod2RegistryAndVector();
+    }
+
+    async function runMod3Query(vec) {
+      activeVec = vec;
+      for (const b of presetBtns) {
+        b.classList.toggle('active', b.dataset.vec === vec);
+      }
+      await ensureVectorAndSeed();
+      await refreshTelemetry();
+
+      const sql = `SELECT id, component, layer, vec::text,
+       ROUND((vec <-> $1::vector)::numeric, 3) AS dist
+FROM sys_docs
+ORDER BY vec <-> $1::vector
+LIMIT 4;`;
+      m3Sql.textContent = `${sql}\n-- $1 = '${vec}'`;
+
+      const t0 = performance.now();
+      const res = await db.query(sql, [vec]);
+      const elapsed = performance.now() - t0;
+
+      m3ResultsTable.innerHTML = renderHtmlTable(
+        ['id', 'component', 'layer', 'vec', 'dist'],
+        res.rows,
+        (row) => ({
+          cells: `<td class="mono">${esc(row.id)}</td><td><strong>${esc(row.component)}</strong></td><td>${esc(row.layer)}</td><td class="mono">${esc(row.vec)}</td><td class="mono">${esc(row.dist)}</td>`,
+        })
+      );
+
+      return elapsed;
+    }
+
+    async function runMod3Explain() {
+      await ensureVectorAndSeed();
+      const sql = `EXPLAIN ANALYZE SELECT id, component, vec <-> $1::vector AS dist FROM sys_docs ORDER BY dist LIMIT 4;`;
+      const res = await db.query(sql, [activeVec]);
+      m3ExplainWrap.style.display = 'block';
+      m3ExplainOut.textContent = res.rows.map((r) => r['QUERY PLAN']).join('\n');
+    }
+
+    async function runMod3Benchmark() {
+      await ensureVectorAndSeed();
+      const sql = `SELECT id, component, vec <-> $1::vector AS dist FROM sys_docs ORDER BY dist LIMIT 4;`;
+      const times = [];
+      const totalStart = performance.now();
+      for (let i = 0; i < 50; i++) {
+        const t0 = performance.now();
+        await db.query(sql, [activeVec]);
+        times.push(performance.now() - t0);
+      }
+      const totalMs = performance.now() - totalStart;
+      times.sort((a, b) => a - b);
+
+      const min = times[0];
+      const p50 = times[Math.floor(times.length * 0.5)];
+      const p95 = times[Math.floor(times.length * 0.95)];
+      const max = times[times.length - 1];
+
+      m3BenchMetrics.style.display = 'grid';
+      m3BenchMetrics.innerHTML = [
+        { label: '50 Queries Total', val: `${totalMs.toFixed(2)} ms` },
+        { label: 'Min Latency', val: `${min.toFixed(2)} ms` },
+        { label: 'Median (p50)', val: `${p50.toFixed(2)} ms` },
+        { label: 'p95 / Max', val: `${p95.toFixed(2)} / ${max.toFixed(2)} ms` },
+      ]
+        .map((m) => `<div class="stat-cell"><div class="label">${esc(m.label)}</div><div class="val">${esc(m.val)}</div></div>`)
+        .join('');
+    }
+
+    async function runMod4View() {
+      const { lsn } = await refreshTelemetry();
+      const tbl = await db.query(`SELECT to_regclass('public.sys_docs') AS tbl;`);
+      let rows = [];
+      if (tbl.rows[0].tbl) {
+        const res = await db.query(`SELECT id, component, layer, vec::text FROM sys_docs ORDER BY id DESC;`);
+        rows = res.rows;
+      }
+      m4DurabilityGrid.innerHTML = [
+        { label: 'Before Last Write LSN', val: lastLsnBefore },
+        { label: 'Current / After LSN', val: lastLsnAfter === '-' ? lsn : lastLsnAfter },
+        { label: 'Persisted Rows (sys_docs)', val: `${rows.length}` },
+        { label: 'Storage Backend', val: 'IndexedDB (idb://cs495-pg-syslab)' },
+      ]
+        .map((m) => `<div class="stat-cell"><div class="label">${esc(m.label)}</div><div class="val">${esc(m.val)}</div></div>`)
+        .join('');
+
+      m4Table.innerHTML = renderHtmlTable(['id', 'component', 'layer', 'vec'], rows);
+    }
+
+    async function runMod5Sql(sql) {
+      const trimmed = sql.trim();
+      if (!trimmed) return;
+      const t0 = performance.now();
+      try {
+        const sets = await db.exec(trimmed);
+        const ms = performance.now() - t0;
+        const nonEmpty = sets.filter((s) => s.fields && s.fields.length > 0);
+        if (nonEmpty.length === 0) {
+          m5Meta.textContent = `Output — Completed in ${ms.toFixed(2)} ms`;
+          m5Output.innerHTML = '<div class="ref-note">Statement executed with no result rows.</div>';
+        } else {
+          const last = nonEmpty[nonEmpty.length - 1];
+          const cols = last.fields.map((f) => f.name);
+          m5Meta.textContent = `Output — ${last.rows.length} row(s) in ${ms.toFixed(2)} ms`;
+          m5Output.innerHTML = `<div class="tbl-wrap">${renderHtmlTable(cols, last.rows)}</div>`;
+        }
+        await refreshTelemetry();
+      } catch (err) {
+        m5Meta.textContent = 'Output — SQL Error';
+        m5Output.innerHTML = `<div class="err-box">${esc(err?.message || String(err))}</div>`;
+      }
+    }
+
+    for (const btn of navBtns) {
+      btn.addEventListener('click', async () => {
+        const target = btn.dataset.mod;
+        for (const b of navBtns) b.classList.toggle('active', b === btn);
+        for (const p of modPanels) p.classList.toggle('active', p.id === target);
+
+        if (!db) return;
+        if (target === 'mod1') await runMod1();
+        if (target === 'mod2') {
+          await renderMod2RegistryAndVector();
+          await runTrgmTest();
+        }
+        if (target === 'mod3') await runMod3Query(activeVec);
+        if (target === 'mod4') await runMod4View();
+      });
+    }
+
+    for (const btn of extTabBtns) {
+      btn.addEventListener('click', async () => {
+        const ext = btn.dataset.ext;
+        for (const b of extTabBtns) b.classList.toggle('active', b === btn);
+        for (const p of extPanes) p.classList.toggle('active', p.id === `ext-${ext}`);
+
+        if (!db) return;
+        if (ext === 'trgm') await runTrgmTest();
+        if (ext === 'citext') await runCitextTest();
+        if (ext === 'pgcrypto') await runCryptoTest();
+        if (ext === 'pgvector') await renderMod2RegistryAndVector();
+      });
+    }
+
+    btnInspectRuntime.addEventListener('click', runMod1);
+
+    btnLoadAll4.addEventListener('click', async () => {
+      await db.exec(`
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS citext;
+        CREATE EXTENSION IF NOT EXISTS pgcrypto;
+        CREATE EXTENSION IF NOT EXISTS vector;
+      `);
+      await renderMod2RegistryAndVector();
+      await runTrgmTest();
+    });
+
+    btnUnloadAll4.addEventListener('click', async () => {
+      await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector, pg_trgm, citext, pgcrypto;`);
+      m3BenchMetrics.style.display = 'none';
+      m3ExplainWrap.style.display = 'none';
+      await renderMod2RegistryAndVector();
+    });
+
+    for (const btn of trgmPresets) {
+      btn.addEventListener('click', () => {
+        trgmInput.value = btn.dataset.q;
+        runTrgmTest();
+      });
+    }
+    btnRunTrgm.addEventListener('click', runTrgmTest);
+    btnRunCitext.addEventListener('click', runCitextTest);
+    btnRunCrypto.addEventListener('click', runCryptoTest);
+
+    btnLoadVector.addEventListener('click', async () => {
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS vector;`);
+      await renderMod2RegistryAndVector();
+    });
+
+    btnUnloadVector.addEventListener('click', async () => {
+      await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector;`);
+      m3BenchMetrics.style.display = 'none';
+      m3ExplainWrap.style.display = 'none';
+      await renderMod2RegistryAndVector();
+    });
+
+    for (const btn of presetBtns) {
+      btn.addEventListener('click', () => runMod3Query(btn.dataset.vec));
+    }
+
+    btnExplain.addEventListener('click', runMod3Explain);
+    btnBenchmark.addEventListener('click', runMod3Benchmark);
+
+    m4Form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = m4Name.value.trim() || 'OrioleDB Table AM';
+      const layer = m4Layer.value;
+      const vec = LAYER_VECS[layer] || LAYER_VECS.Custom;
+
+      await ensureVectorAndSeed();
+      lastLsnBefore = (await db.query(`SELECT pg_current_wal_lsn()::text AS lsn;`)).rows[0].lsn;
+      await db.query(
+        `INSERT INTO sys_docs (component, layer, vec)
+         VALUES ($1, $2, $3::vector)
+         ON CONFLICT (component) DO UPDATE SET layer = EXCLUDED.layer, vec = EXCLUDED.vec;`,
+        [name, layer, vec]
+      );
+      lastLsnAfter = (await db.query(`SELECT pg_current_wal_lsn()::text AS lsn;`)).rows[0].lsn;
+      m4Name.value = '';
+      await runMod4View();
+    });
+
+    for (const btn of shortcutBtns) {
+      btn.addEventListener('click', () => {
+        m5Editor.value = btn.dataset.sql;
+        runMod5Sql(btn.dataset.sql);
+      });
+    }
+
+    m5ExecBtn.addEventListener('click', () => runMod5Sql(m5Editor.value));
+    m5Editor.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runMod5Sql(m5Editor.value);
+      }
+    });
+
+    resetBtn.addEventListener('click', async () => {
+      await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector, pg_trgm, citext, pgcrypto;`);
+      lastLsnBefore = '-';
+      lastLsnAfter = '-';
+      m3BenchMetrics.style.display = 'none';
+      m3ExplainWrap.style.display = 'none';
+      await runMod1();
+      await renderMod2RegistryAndVector();
+      await runMod4View();
+    });
+
+    function enableControls() {
+      resetBtn.disabled = false;
+      btnInspectRuntime.disabled = false;
+      trgmInput.disabled = false;
+      btnRunTrgm.disabled = false;
+      citextInput.disabled = false;
+      btnRunCitext.disabled = false;
+      cryptoInput.disabled = false;
+      btnRunCrypto.disabled = false;
+      btnExplain.disabled = false;
+      btnBenchmark.disabled = false;
+      m4Name.disabled = false;
+      m4Layer.disabled = false;
+      m4CommitBtn.disabled = false;
+      m5ExecBtn.disabled = false;
+      for (const b of trgmPresets) b.disabled = false;
+      for (const b of presetBtns) b.disabled = false;
+      for (const b of shortcutBtns) b.disabled = false;
+    }
+
+    async function init() {
+      const t0 = performance.now();
+      try {
+        db = await PGlite.create({
+          dataDir: 'idb://cs495-pg-syslab',
+          extensions: { vector, pg_trgm, citext, pgcrypto },
+        });
+        bootMs = performance.now() - t0;
+        const ver = await db.query(`SELECT version();`);
+        const match = String(ver.rows[0].version || '').match(/PostgreSQL\s+([\d.]+)/i);
+        pgMajor = match ? match[1] : '19.0';
+
+        setKv(engineKv, 'ok', 'ENGINE', `PG ${pgMajor} WASM (${bootMs.toFixed(0)} ms)`);
+        enableControls();
+        m5Editor.value = 'SELECT extname, extversion FROM pg_extension ORDER BY extname;';
+        await runMod1();
+      } catch (err) {
+        setKv(engineKv, 'err', 'ENGINE', 'boot failed');
+        m1Table.innerHTML = `<div class="err-box">${esc(err?.message || String(err))}</div>`;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

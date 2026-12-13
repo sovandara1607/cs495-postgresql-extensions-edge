@@ -1,0 +1,5 @@
+# my_ext extension control file
+comment = 'CS495 minimal C extension example (SQL function + ProcessUtility_hook)'
+default_version = '1.0'
+module_pathname = '$libdir/my_ext'
+relocatable = true
