@@ -39,11 +39,10 @@ Go to **http://localhost:4950**
 
 ## How to Use the Demo (3 Simple Tabs)
 
-1. **Tab `01 · Extensions (4 Live)`:** Click **`Load All 4 Extensions`** to test all 4 extensions on one screen:
-   * **`pg_trgm`:** Finds `"Cloudflare Hyperdrive"` even when you mistype `"hyperdrv"`.
-   * **`citext`:** Treats `Admin@CS495.EDU` and `admin@cs495.edu` as equal automatically.
-   * **`pgcrypto`:** Hashes and checks a password inside SQL.
-   * **`pgvector`:** Registers `hnsw` & `ivfflat` in `pg_am` and runs `<->` vector search.
+1. **Tab `01 · Top 3 Extensions`:** Click **`Load All 3 Extensions`** to test the top 3 real-world PostgreSQL extensions on one screen:
+   * **`pg_stat_statements`:** Tracks every SQL query's call count and average runtime (`ms`).
+   * **`pgvector`:** Adds `hnsw` & `ivfflat` indexes to `pg_am` and runs `<->` vector similarity search.
+   * **`PostGIS`:** Calculates real Earth distances (`km`) from Phnom Penh to Bangkok, Singapore, Tokyo, or London using `ST_Distance`.
 2. **Tab `02 · Benchmark Charts`:** Opens and draws 2 charts showing 50 local browser queries (**under 1 ms**) vs. **100–300 ms** for a faraway cloud connection.
 3. **Tab `03 · Offline & WAL`:** Click **`Save Row`** to store data inside Chrome → refresh the page (or check Chrome DevTools → Network → **Offline**) → your row stays saved and works with zero internet.
 

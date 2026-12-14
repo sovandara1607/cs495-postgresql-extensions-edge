@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PostgreSQL WASM &amp; Extensions</title>
+  <title>PostgreSQL WASM &amp; Top 3 Extensions</title>
   <script type="importmap">
     {
       "imports": {
         "@electric-sql/pglite": "/node_modules/@electric-sql/pglite/dist/index.js",
+        "@electric-sql/pglite/contrib/pg_stat_statements": "/node_modules/@electric-sql/pglite/dist/contrib/pg_stat_statements.js",
         "@electric-sql/pglite-pgvector": "/node_modules/@electric-sql/pglite-pgvector/dist/index.js",
-        "@electric-sql/pglite/contrib/pg_trgm": "/node_modules/@electric-sql/pglite/dist/contrib/pg_trgm.js",
-        "@electric-sql/pglite/contrib/citext": "/node_modules/@electric-sql/pglite/dist/contrib/citext.js",
-        "@electric-sql/pglite/contrib/pgcrypto": "/node_modules/@electric-sql/pglite/dist/contrib/pgcrypto.js"
+        "@electric-sql/pglite-postgis": "/node_modules/@electric-sql/pglite-postgis/dist/index.js"
       }
     }
   </script>
@@ -191,19 +190,20 @@
       cursor: not-allowed;
     }
 
-    /* Compact 4-Row Extension Suite */
+    /* Compact Top-3 Extension Suite */
     .ext-list {
       border: 1px solid var(--border);
       border-radius: 4px;
       overflow: hidden;
+      margin-bottom: 14px;
     }
 
     .ext-row {
       display: grid;
-      grid-template-columns: 205px 255px 1fr;
+      grid-template-columns: 225px 255px 1fr;
       gap: 12px;
       align-items: center;
-      padding: 11px 14px;
+      padding: 12px 14px;
       border-bottom: 1px solid var(--border-muted);
       background: var(--canvas);
     }
@@ -254,7 +254,8 @@
       align-items: center;
     }
 
-    .input-ctrl {
+    .input-ctrl,
+    .select-ctrl {
       flex: 1;
       min-width: 0;
       padding: 6px 9px;
@@ -282,6 +283,16 @@
       border-color: #B7E4C9;
       background: var(--accent-tint);
       color: var(--ink);
+    }
+
+    .section-label {
+      margin: 12px 0 6px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
     }
 
     /* Collapsible SQL / Plan Boxes */
@@ -363,7 +374,7 @@
       height: auto;
     }
 
-    /* Offline Table & Shell */
+    /* Tables & Shell */
     .form-inline {
       display: flex;
       flex-wrap: wrap;
@@ -443,12 +454,12 @@
   <div class="container">
     <header class="topbar">
       <div class="brand">
-        <h1>PostgreSQL WASM &amp; Extensions</h1>
-        <div class="brand-sub">PGlite (Browser WASM) · Zero Server</div>
+        <h1>PostgreSQL WASM &amp; Top 3 Extensions</h1>
+        <div class="brand-sub">PGlite (Browser WASM) · pg_stat_statements + pgvector + PostGIS</div>
       </div>
       <div class="telemetry">
         <span id="engineKv" class="kv-box warn"><span class="k">ENGINE:</span>booting...</span>
-        <span id="extKv" class="kv-box warn"><span class="k">EXT:</span>0/4</span>
+        <span id="extKv" class="kv-box warn"><span class="k">EXT:</span>0/3</span>
         <span id="walKv" class="kv-box"><span class="k">WAL:</span>-</span>
         <span id="netKv" class="kv-box ok"><span class="k">NET:</span>online</span>
         <button id="resetBtn" class="btn-reset" type="button" disabled>Reset</button>
@@ -456,65 +467,62 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="t1" type="button">01 · Extensions (4 Live)</button>
+      <button class="tab-btn active" data-tab="t1" type="button">01 · Top 3 Extensions</button>
       <button class="tab-btn" data-tab="t2" type="button">02 · Benchmark Charts</button>
       <button class="tab-btn" data-tab="t3" type="button">03 · Offline &amp; WAL</button>
     </nav>
 
-    <!-- TAB 1: 4 Live Extensions on One Clean Screen -->
+    <!-- TAB 1: Top 3 Most Popular Extensions -->
     <section id="t1" class="tab-panel active">
       <div class="toolbar">
-        <button id="btnLoadAll" class="btn primary" type="button" disabled>Load All 4 Extensions</button>
+        <button id="btnLoadAll" class="btn primary" type="button" disabled>Load All 3 Extensions</button>
         <button id="btnToggleSql" class="btn" type="button">Show SQL</button>
       </div>
 
       <div class="ext-list">
         <div class="ext-row">
           <div class="ext-meta">
-            <div class="ext-name">pg_trgm <span id="tag-pg_trgm" class="state-tag off">off</span></div>
-            <div class="ext-desc">Typo-tolerant fuzzy search</div>
+            <div class="ext-name">pg_stat_statements <span id="tag-pg_stat_statements" class="state-tag off">off</span></div>
+            <div class="ext-desc">Query stats &amp; performance</div>
           </div>
           <div class="ext-ctrl">
-            <input id="trgmInput" class="input-ctrl" type="text" value="hyperdrv" disabled />
-            <button id="btnRunTrgm" class="btn" type="button" disabled>Run</button>
+            <button id="btnRunStats" class="btn" type="button" style="width: 100%;" disabled>Read Stats</button>
           </div>
-          <div id="outTrgm" class="ext-out">Click Load All 4 Extensions or Run to test similarity().</div>
-        </div>
-
-        <div class="ext-row">
-          <div class="ext-meta">
-            <div class="ext-name">citext <span id="tag-citext" class="state-tag off">off</span></div>
-            <div class="ext-desc">Case-insensitive emails</div>
-          </div>
-          <div class="ext-ctrl">
-            <input id="citextInput" class="input-ctrl" type="text" value="Admin@CS495.EDU" disabled />
-            <button id="btnRunCitext" class="btn" type="button" disabled>Run</button>
-          </div>
-          <div id="outCitext" class="ext-out">Compares plain TEXT vs. CITEXT against 'admin@cs495.edu'.</div>
-        </div>
-
-        <div class="ext-row">
-          <div class="ext-meta">
-            <div class="ext-name">pgcrypto <span id="tag-pgcrypto" class="state-tag off">off</span></div>
-            <div class="ext-desc">Bcrypt &amp; SHA-256 in SQL</div>
-          </div>
-          <div class="ext-ctrl">
-            <input id="cryptoInput" class="input-ctrl" type="text" value="cs495-midterm" disabled />
-            <button id="btnRunCrypto" class="btn" type="button" disabled>Run</button>
-          </div>
-          <div id="outCrypto" class="ext-out">Hashes &amp; verifies password directly inside Postgres.</div>
+          <div id="outStats" class="ext-out">Tracks call counts &amp; mean execution time (ms) per query.</div>
         </div>
 
         <div class="ext-row">
           <div class="ext-meta">
             <div class="ext-name">pgvector <span id="tag-vector" class="state-tag off">off</span></div>
-            <div class="ext-desc">AI vector search + pg_am</div>
+            <div class="ext-desc">AI embeddings &amp; HNSW/IVFFlat</div>
           </div>
           <div class="ext-ctrl">
-            <button id="btnRunVector" class="btn" type="button" style="width: 100%;" disabled>Test &lt;-&gt; &amp; pg_am</button>
+            <button id="btnRunVector" class="btn" type="button" style="width: 100%;" disabled>Run &lt;-&gt; Search</button>
           </div>
           <div id="outVector" class="ext-out">Registers hnsw &amp; ivfflat in pg_am and runs &lt;-&gt; search.</div>
         </div>
+
+        <div class="ext-row">
+          <div class="ext-meta">
+            <div class="ext-name">PostGIS <span id="tag-postgis" class="state-tag off">off</span></div>
+            <div class="ext-desc">Geospatial distance from Phnom Penh</div>
+          </div>
+          <div class="ext-ctrl">
+            <select id="citySelect" class="select-ctrl" disabled>
+              <option value="Bangkok|100.5018|13.7563">Bangkok</option>
+              <option value="Singapore|103.8198|1.3521">Singapore</option>
+              <option value="Tokyo|139.6917|35.6895">Tokyo</option>
+              <option value="London|-0.1276|51.5072">London</option>
+            </select>
+            <button id="btnRunGis" class="btn" type="button" disabled>ST_Distance</button>
+          </div>
+          <div id="outGis" class="ext-out">Calculates geodesic km using ST_Distance(::geography).</div>
+        </div>
+      </div>
+
+      <div id="statsTableWrap" style="display: none;">
+        <div class="section-label">Live <code>pg_stat_statements</code> Top Tracked Queries</div>
+        <div id="statsTable" class="tbl-wrap"></div>
       </div>
 
       <pre id="t1SqlBox" class="code-box" style="display: none;"></pre>
@@ -576,10 +584,9 @@
 
   <script type="module">
     import { PGlite } from '@electric-sql/pglite';
+    import { pg_stat_statements } from '@electric-sql/pglite/contrib/pg_stat_statements';
     import { vector } from '@electric-sql/pglite-pgvector';
-    import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
-    import { citext } from '@electric-sql/pglite/contrib/citext';
-    import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+    import { postgis } from '@electric-sql/pglite-postgis';
 
     const SEED_ROWS = [
       { component: 'HNSW Index Access Method', layer: 'Index AM', vec: '[0.2, 1.0, 0.2, 1.0]' },
@@ -607,20 +614,17 @@
     const btnToggleSql = document.getElementById('btnToggleSql');
     const t1SqlBox = document.getElementById('t1SqlBox');
 
-    const trgmInput = document.getElementById('trgmInput');
-    const btnRunTrgm = document.getElementById('btnRunTrgm');
-    const outTrgm = document.getElementById('outTrgm');
-
-    const citextInput = document.getElementById('citextInput');
-    const btnRunCitext = document.getElementById('btnRunCitext');
-    const outCitext = document.getElementById('outCitext');
-
-    const cryptoInput = document.getElementById('cryptoInput');
-    const btnRunCrypto = document.getElementById('btnRunCrypto');
-    const outCrypto = document.getElementById('outCrypto');
+    const btnRunStats = document.getElementById('btnRunStats');
+    const outStats = document.getElementById('outStats');
+    const statsTableWrap = document.getElementById('statsTableWrap');
+    const statsTable = document.getElementById('statsTable');
 
     const btnRunVector = document.getElementById('btnRunVector');
     const outVector = document.getElementById('outVector');
+
+    const citySelect = document.getElementById('citySelect');
+    const btnRunGis = document.getElementById('btnRunGis');
+    const outGis = document.getElementById('outGis');
 
     const btnBench = document.getElementById('btnBench');
     const btnToggleExplain = document.getElementById('btnToggleExplain');
@@ -680,12 +684,23 @@
       t1SqlBox.textContent = params ? `${sql}\n-- params: ${JSON.stringify(params)}` : sql;
     }
 
+    function renderHtmlTable(cols, rows) {
+      if (!rows || rows.length === 0) {
+        return '<table><tbody><tr><td class="mono">(0 rows — save a row above to seed &amp; persist)</td></tr></tbody></table>';
+      }
+      const thead = `<thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>`;
+      const tbody = rows
+        .map((r) => `<tr>${cols.map((c) => `<td class="mono">${r[c] == null ? 'NULL' : esc(r[c])}</td>`).join('')}</tr>`)
+        .join('');
+      return `<table>${thead}<tbody>${tbody}</tbody></table>`;
+    }
+
     async function refreshHeader() {
       const extRes = await db.query(
-        `SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm', 'citext', 'pgcrypto', 'vector');`
+        `SELECT extname FROM pg_extension WHERE extname IN ('pg_stat_statements', 'vector', 'postgis');`
       );
       const loaded = new Set(extRes.rows.map((r) => r.extname));
-      for (const name of ['pg_trgm', 'citext', 'pgcrypto', 'vector']) {
+      for (const name of ['pg_stat_statements', 'vector', 'postgis']) {
         const tag = document.getElementById(`tag-${name}`);
         const on = loaded.has(name);
         tag.className = `state-tag ${on ? 'on' : 'off'}`;
@@ -693,7 +708,7 @@
       }
 
       const lsn = (await db.query(`SELECT pg_current_wal_lsn()::text AS lsn;`)).rows[0].lsn;
-      setKv(extKv, loaded.size === 4 ? 'ok' : loaded.size > 0 ? '' : 'warn', 'EXT', `${loaded.size}/4`);
+      setKv(extKv, loaded.size === 3 ? 'ok' : loaded.size > 0 ? '' : 'warn', 'EXT', `${loaded.size}/3`);
       setKv(walKv, '', 'WAL', lsn);
       return lsn;
     }
@@ -714,49 +729,26 @@
       `);
     }
 
-    async function runTrgm() {
-      const q = trgmInput.value.trim() || 'hyperdrv';
-      await db.exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`);
-      const sql = `SELECT name,
-       (name ILIKE '%' || $1 || '%') AS ilike_hit,
-       ROUND(similarity(name, $1)::numeric, 3) AS score
-FROM (VALUES ('Cloudflare Hyperdrive'), ('pgvector'), ('pgEdge Spock'), ('ParadeDB')) AS t(name)
-ORDER BY score DESC LIMIT 1;`;
-      setT1Sql(sql, [q]);
-      const t0 = performance.now();
-      const row = (await db.query(sql, [q])).rows[0];
-      const ms = performance.now() - t0;
-      outTrgm.className = 'ext-out ready';
-      outTrgm.textContent = `ILIKE: ${row.ilike_hit} · pg_trgm: ${row.score} -> ${row.name} (${ms.toFixed(2)} ms)`;
-      await refreshHeader();
-    }
+    async function runStats() {
+      await db.exec(`CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`);
+      await db.query(`SELECT 1 + 1;`);
+      const sql = `SELECT calls,
+       ROUND(mean_exec_time::numeric, 3) AS mean_ms,
+       LEFT(REGEXP_REPLACE(query, '\\s+', ' ', 'g'), 56) AS query
+FROM pg_stat_statements
+ORDER BY calls DESC, mean_exec_time DESC
+LIMIT 3;`;
+      setT1Sql(sql);
 
-    async function runCitext() {
-      const email = citextInput.value.trim() || 'Admin@CS495.EDU';
-      await db.exec(`CREATE EXTENSION IF NOT EXISTS citext;`);
-      const sql = `SELECT ($1::text = 'admin@cs495.edu'::text) AS text_ok,
-       ($1::citext = 'admin@cs495.edu'::citext) AS citext_ok;`;
-      setT1Sql(sql, [email]);
       const t0 = performance.now();
-      const row = (await db.query(sql, [email])).rows[0];
+      const rows = (await db.query(sql)).rows;
+      const countRes = (await db.query(`SELECT count(*)::int AS cnt FROM pg_stat_statements;`)).rows[0].cnt;
       const ms = performance.now() - t0;
-      outCitext.className = 'ext-out ready';
-      outCitext.textContent = `TEXT: ${row.text_ok} · CITEXT: ${row.citext_ok} vs. 'admin@cs495.edu' (${ms.toFixed(2)} ms)`;
-      await refreshHeader();
-    }
 
-    async function runCrypto() {
-      const pw = cryptoInput.value || 'cs495-midterm';
-      await db.exec(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
-      const sql = `WITH h AS (SELECT crypt($1, gen_salt('bf')) AS hash)
-SELECT hash, (hash = crypt($1, hash)) AS valid_ok, (hash = crypt('wrong', hash)) AS wrong_ok
-FROM h;`;
-      setT1Sql(sql, [pw]);
-      const t0 = performance.now();
-      const row = (await db.query(sql, [pw])).rows[0];
-      const ms = performance.now() - t0;
-      outCrypto.className = 'ext-out ready';
-      outCrypto.textContent = `valid: ${row.valid_ok} · wrong: ${row.wrong_ok} · hash: ${row.hash.slice(0, 22)}... (${ms.toFixed(2)} ms)`;
+      outStats.className = 'ext-out ready';
+      outStats.textContent = `Tracking ${countRes} queries · top: ${rows[0].calls} call(s), ${rows[0].mean_ms} ms avg (${ms.toFixed(2)} ms)`;
+      statsTableWrap.style.display = 'block';
+      statsTable.innerHTML = renderHtmlTable(['calls', 'mean_ms', 'query'], rows);
       await refreshHeader();
     }
 
@@ -775,6 +767,36 @@ FROM h;`;
       outVector.className = 'ext-out ready';
       outVector.textContent = `pg_am: ${ams} · #1 match: ${top.component} (dist ${top.dist}) (${ms.toFixed(2)} ms)`;
       await refreshHeader();
+    }
+
+    async function runGis() {
+      const [city, lonStr, latStr] = citySelect.value.split('|');
+      const lon = Number(lonStr);
+      const lat = Number(latStr);
+
+      outGis.className = 'ext-out';
+      outGis.textContent = 'Loading PostGIS...';
+      btnRunGis.disabled = true;
+
+      try {
+        await db.exec(`CREATE EXTENSION IF NOT EXISTS postgis;`);
+        const sql = `SELECT PostGIS_Lib_Version() AS ver,
+       ROUND((ST_Distance(
+         ST_SetSRID(ST_MakePoint(104.9160, 11.5564), 4326)::geography,
+         ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+       ) / 1000.0)::numeric, 1) AS km;`;
+        setT1Sql(sql, [lon, lat]);
+
+        const t0 = performance.now();
+        const row = (await db.query(sql, [lon, lat])).rows[0];
+        const ms = performance.now() - t0;
+
+        outGis.className = 'ext-out ready';
+        outGis.textContent = `Phnom Penh -> ${city}: ${row.km} km (PostGIS ${row.ver} · ${ms.toFixed(2)} ms)`;
+        await refreshHeader();
+      } finally {
+        btnRunGis.disabled = false;
+      }
     }
 
     function renderSeriesChart(rawTimes, p50, p95, max) {
@@ -907,17 +929,6 @@ FROM h;`;
       renderCompareChart(p50, p95);
     }
 
-    function renderHtmlTable(cols, rows) {
-      if (!rows || rows.length === 0) {
-        return '<table><tbody><tr><td class="mono">(0 rows — save a row above to seed &amp; persist)</td></tr></tbody></table>';
-      }
-      const thead = `<thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>`;
-      const tbody = rows
-        .map((r) => `<tr>${cols.map((c) => `<td class="mono">${r[c] == null ? 'NULL' : esc(r[c])}</td>`).join('')}</tr>`)
-        .join('');
-      return `<table>${thead}<tbody>${tbody}</tbody></table>`;
-    }
-
     async function refreshOfflineTab() {
       const lsn = await refreshHeader();
       const tbl = (await db.query(`SELECT to_regclass('public.sys_docs') AS tbl;`)).rows[0].tbl;
@@ -977,20 +988,24 @@ FROM h;`;
     });
 
     btnLoadAll.addEventListener('click', async () => {
-      await runTrgm();
-      await runCitext();
-      await runCrypto();
-      await runVectorTest();
+      btnLoadAll.disabled = true;
+      btnLoadAll.textContent = 'Loading PostGIS...';
+      try {
+        await runVectorTest();
+        await runGis();
+        await runStats();
+      } finally {
+        btnLoadAll.textContent = 'Load All 3 Extensions';
+        btnLoadAll.disabled = false;
+      }
     });
 
-    btnRunTrgm.addEventListener('click', runTrgm);
-    btnRunCitext.addEventListener('click', runCitext);
-    btnRunCrypto.addEventListener('click', runCrypto);
+    btnRunStats.addEventListener('click', runStats);
     btnRunVector.addEventListener('click', runVectorTest);
-
-    trgmInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runTrgm(); });
-    citextInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runCitext(); });
-    cryptoInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runCrypto(); });
+    btnRunGis.addEventListener('click', runGis);
+    citySelect.addEventListener('change', () => {
+      if (outGis.classList.contains('ready')) runGis();
+    });
 
     btnBench.addEventListener('click', runBenchmark);
 
@@ -1037,21 +1052,20 @@ FROM h;`;
     });
 
     resetBtn.addEventListener('click', async () => {
-      await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector, pg_trgm, citext, pgcrypto;`);
+      await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS postgis, vector, pg_stat_statements;`);
       benchHasRun = false;
       lastLsnBefore = '-';
       lastLsnAfter = '-';
       explainBox.style.display = 'none';
+      statsTableWrap.style.display = 'none';
       t1SqlBox.textContent = '';
 
-      outTrgm.className = 'ext-out';
-      outTrgm.textContent = 'Click Load All 4 Extensions or Run to test similarity().';
-      outCitext.className = 'ext-out';
-      outCitext.textContent = "Compares plain TEXT vs. CITEXT against 'admin@cs495.edu'.";
-      outCrypto.className = 'ext-out';
-      outCrypto.textContent = 'Hashes & verifies password directly inside Postgres.';
+      outStats.className = 'ext-out';
+      outStats.textContent = 'Tracks call counts & mean execution time (ms) per query.';
       outVector.className = 'ext-out';
       outVector.textContent = 'Registers hnsw & ivfflat in pg_am and runs <-> search.';
+      outGis.className = 'ext-out';
+      outGis.textContent = 'Calculates geodesic km using ST_Distance(::geography).';
 
       await refreshHeader();
       await refreshOfflineTab();
@@ -1059,8 +1073,8 @@ FROM h;`;
 
     function enableAll() {
       for (const el of [
-        resetBtn, btnLoadAll, trgmInput, btnRunTrgm, citextInput, btnRunCitext,
-        cryptoInput, btnRunCrypto, btnRunVector, btnBench, btnToggleExplain,
+        resetBtn, btnLoadAll, btnRunStats, btnRunVector,
+        citySelect, btnRunGis, btnBench, btnToggleExplain,
         compInput, btnSaveRow, btnExecShell,
       ]) {
         el.disabled = false;
@@ -1072,7 +1086,7 @@ FROM h;`;
       try {
         db = await PGlite.create({
           dataDir: 'idb://cs495-pg-syslab',
-          extensions: { vector, pg_trgm, citext, pgcrypto },
+          extensions: { pg_stat_statements, vector, postgis },
         });
         const bootMs = performance.now() - t0;
         const ver = String((await db.query(`SELECT version();`)).rows[0].version || '');
@@ -1084,7 +1098,7 @@ FROM h;`;
         await refreshHeader();
       } catch (err) {
         setKv(engineKv, 'err', 'ENGINE', 'boot failed');
-        outTrgm.textContent = err?.message || String(err);
+        outStats.textContent = err?.message || String(err);
       }
     }
 
