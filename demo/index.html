@@ -441,6 +441,50 @@
       margin-bottom: 14px;
     }
 
+    /* Benchmark Charts */
+    .bench-charts {
+      display: none;
+      margin-bottom: 16px;
+    }
+
+    .chart-box {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--canvas);
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+
+    .chart-box:last-child { margin-bottom: 0; }
+
+    .chart-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .chart-title {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .chart-sub {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    svg.bench-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
     .form-inline {
       display: flex;
       flex-wrap: wrap;
@@ -660,6 +704,23 @@ SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;</pre>
 
         <div id="m3BenchMetrics" class="kv-grid" style="display: none;"></div>
 
+        <div id="m3ChartsWrap" class="bench-charts">
+          <div class="chart-box">
+            <div class="chart-head">
+              <span class="chart-title">In-Process WASM Query Latency Across 50 Sequential Runs (ms)</span>
+              <span id="m3LineLegend" class="chart-sub"></span>
+            </div>
+            <svg id="m3SeriesSvg" class="bench-svg" viewBox="0 0 760 200" role="img" aria-label="50-query latency bar chart"></svg>
+          </div>
+          <div class="chart-box">
+            <div class="chart-head">
+              <span class="chart-title">Local Edge WASM (Measured) vs. Cross-Region Direct Handshake (Documented Log Scale)</span>
+              <span id="m3SpeedupTag" class="chart-sub"></span>
+            </div>
+            <svg id="m3CompareSvg" class="bench-svg" viewBox="0 0 760 155" role="img" aria-label="Log-scale comparison of local WASM latency versus cross-region handshake"></svg>
+          </div>
+        </div>
+
         <div class="section-label">SQL Executed</div>
         <pre id="m3Sql" class="sql-block"></pre>
 
@@ -800,6 +861,11 @@ SELECT amname, amtype FROM pg_am ORDER BY amtype, amname;</pre>
     const btnExplain = document.getElementById('btnExplain');
     const btnBenchmark = document.getElementById('btnBenchmark');
     const m3BenchMetrics = document.getElementById('m3BenchMetrics');
+    const m3ChartsWrap = document.getElementById('m3ChartsWrap');
+    const m3SeriesSvg = document.getElementById('m3SeriesSvg');
+    const m3CompareSvg = document.getElementById('m3CompareSvg');
+    const m3LineLegend = document.getElementById('m3LineLegend');
+    const m3SpeedupTag = document.getElementById('m3SpeedupTag');
     const m3Sql = document.getElementById('m3Sql');
     const m3ResultsTable = document.getElementById('m3ResultsTable');
     const m3ExplainWrap = document.getElementById('m3ExplainWrap');
@@ -1084,23 +1150,206 @@ LIMIT 4;`;
       m3ExplainOut.textContent = res.rows.map((r) => r['QUERY PLAN']).join('\n');
     }
 
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function svgNode(tag, attrs = {}, text = null) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+      }
+      if (text !== null) el.textContent = text;
+      return el;
+    }
+
+    function renderSeriesChart(rawTimes, p50, p95, max) {
+      m3SeriesSvg.innerHTML = '';
+      const left = 54;
+      const right = 740;
+      const top = 18;
+      const bottom = 166;
+      const plotW = right - left;
+      const plotH = bottom - top;
+      const yMax = Math.max(max * 1.15, 0.5);
+
+      const yTicks = [0, yMax / 2, yMax];
+      for (const val of yTicks) {
+        const y = bottom - (val / yMax) * plotH;
+        m3SeriesSvg.appendChild(
+          svgNode('line', { x1: left, y1: y, x2: right, y2: y, stroke: '#E6EBF1', 'stroke-width': 1 })
+        );
+        m3SeriesSvg.appendChild(
+          svgNode(
+            'text',
+            { x: left - 8, y: y + 4, 'text-anchor': 'end', fill: '#59636E', 'font-size': 11, 'font-family': 'var(--mono)' },
+            `${val.toFixed(2)}`
+          )
+        );
+      }
+
+      m3SeriesSvg.appendChild(
+        svgNode('line', { x1: left, y1: top, x2: left, y2: bottom, stroke: '#D0D7DE', 'stroke-width': 1 })
+      );
+      m3SeriesSvg.appendChild(
+        svgNode('line', { x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#D0D7DE', 'stroke-width': 1 })
+      );
+
+      const step = plotW / rawTimes.length;
+      const barW = Math.max(4, step - 3.5);
+
+      rawTimes.forEach((t, idx) => {
+        const barH = Math.max(1.5, (t / yMax) * plotH);
+        const x = left + idx * step + (step - barW) / 2;
+        const y = bottom - barH;
+        const rect = svgNode('rect', {
+          x: x.toFixed(1),
+          y: y.toFixed(1),
+          width: barW.toFixed(1),
+          height: barH.toFixed(1),
+          rx: 1.5,
+          fill: '#0969DA',
+          'fill-opacity': 0.85,
+        });
+        rect.appendChild(svgNode('title', {}, `Run #${idx + 1}: ${t.toFixed(2)} ms`));
+        m3SeriesSvg.appendChild(rect);
+      });
+
+      const yP50 = bottom - (p50 / yMax) * plotH;
+      const yP95 = bottom - (p95 / yMax) * plotH;
+      m3SeriesSvg.appendChild(
+        svgNode('line', {
+          x1: left,
+          y1: yP50,
+          x2: right,
+          y2: yP50,
+          stroke: '#1A7F37',
+          'stroke-width': 1.5,
+          'stroke-dasharray': '5 4',
+        })
+      );
+      m3SeriesSvg.appendChild(
+        svgNode('line', {
+          x1: left,
+          y1: yP95,
+          x2: right,
+          y2: yP95,
+          stroke: '#9A6700',
+          'stroke-width': 1.5,
+          'stroke-dasharray': '5 4',
+        })
+      );
+
+      for (const runNum of [1, 10, 20, 30, 40, 50]) {
+        const x = left + (runNum - 0.5) * step;
+        m3SeriesSvg.appendChild(
+          svgNode(
+            'text',
+            { x: x.toFixed(1), y: bottom + 16, 'text-anchor': 'middle', fill: '#59636E', 'font-size': 11, 'font-family': 'var(--mono)' },
+            `#${runNum}`
+          )
+        );
+      }
+
+      m3SeriesSvg.appendChild(
+        svgNode(
+          'text',
+          { x: 14, y: top + plotH / 2, 'text-anchor': 'middle', fill: '#59636E', 'font-size': 11, 'font-family': 'var(--mono)', transform: `rotate(-90 14 ${top + plotH / 2})` },
+          'ms'
+        )
+      );
+
+      m3LineLegend.textContent = `p50: ${p50.toFixed(2)} ms (green) · p95: ${p95.toFixed(2)} ms (amber)`;
+    }
+
+    function renderCompareChart(p50, p95) {
+      m3CompareSvg.innerHTML = '';
+      const left = 212;
+      const right = 685;
+      const top = 14;
+      const bottom = 122;
+      const plotW = right - left;
+      const minLog = Math.log10(0.05);
+      const maxLog = Math.log10(400);
+      const mapLog = (v) => left + ((Math.log10(Math.max(v, 0.05)) - minLog) / (maxLog - minLog)) * plotW;
+
+      for (const tick of [0.1, 1, 10, 100, 300]) {
+        const x = mapLog(tick);
+        m3CompareSvg.appendChild(
+          svgNode('line', { x1: x, y1: top, x2: x, y2: bottom, stroke: '#E6EBF1', 'stroke-width': 1 })
+        );
+        m3CompareSvg.appendChild(
+          svgNode(
+            'text',
+            { x, y: bottom + 18, 'text-anchor': 'middle', fill: '#59636E', 'font-size': 11, 'font-family': 'var(--mono)' },
+            `${tick} ms`
+          )
+        );
+      }
+
+      m3CompareSvg.appendChild(
+        svgNode('line', { x1: left, y1: top, x2: left, y2: bottom, stroke: '#D0D7DE', 'stroke-width': 1 })
+      );
+      m3CompareSvg.appendChild(
+        svgNode('line', { x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#D0D7DE', 'stroke-width': 1 })
+      );
+
+      const bars = [
+        { label: 'PGlite WASM p50 (measured)', val: p50, color: '#1A7F37', fmt: `${p50.toFixed(2)} ms` },
+        { label: 'PGlite WASM p95 (measured)', val: p95, color: '#0969DA', fmt: `${p95.toFixed(2)} ms` },
+        { label: 'WAN Handshake Low (doc ref)', val: 100, color: '#9A6700', fmt: '100 ms' },
+        { label: 'WAN Handshake High (doc ref)', val: 300, color: '#CF222E', fmt: '300 ms' },
+      ];
+
+      const rowH = (bottom - top) / bars.length;
+      bars.forEach((b, idx) => {
+        const yCenter = top + idx * rowH + rowH / 2;
+        const barW = Math.max(4, mapLog(b.val) - left);
+        m3CompareSvg.appendChild(
+          svgNode(
+            'text',
+            { x: left - 10, y: yCenter + 4, 'text-anchor': 'end', fill: '#1F2328', 'font-size': 11.5, 'font-family': 'var(--sans)', 'font-weight': 600 },
+            b.label
+          )
+        );
+        m3CompareSvg.appendChild(
+          svgNode('rect', {
+            x: left,
+            y: (yCenter - 8).toFixed(1),
+            width: barW.toFixed(1),
+            height: 16,
+            rx: 2,
+            fill: b.color,
+          })
+        );
+        m3CompareSvg.appendChild(
+          svgNode(
+            'text',
+            { x: (left + barW + 7).toFixed(1), y: yCenter + 4, fill: '#1F2328', 'font-size': 11, 'font-family': 'var(--mono)', 'font-weight': 700 },
+            b.fmt
+          )
+        );
+      });
+
+      const speedup = Math.round(200 / Math.max(p50, 0.01));
+      m3SpeedupTag.textContent = `~${speedup}x faster than 200 ms WAN midpoint (log10 scale)`;
+    }
+
     async function runMod3Benchmark() {
       await ensureVectorAndSeed();
       const sql = `SELECT id, component, vec <-> $1::vector AS dist FROM sys_docs ORDER BY dist LIMIT 4;`;
-      const times = [];
+      const rawTimes = [];
       const totalStart = performance.now();
       for (let i = 0; i < 50; i++) {
         const t0 = performance.now();
         await db.query(sql, [activeVec]);
-        times.push(performance.now() - t0);
+        rawTimes.push(performance.now() - t0);
       }
       const totalMs = performance.now() - totalStart;
-      times.sort((a, b) => a - b);
+      const sorted = [...rawTimes].sort((a, b) => a - b);
 
-      const min = times[0];
-      const p50 = times[Math.floor(times.length * 0.5)];
-      const p95 = times[Math.floor(times.length * 0.95)];
-      const max = times[times.length - 1];
+      const min = sorted[0];
+      const p50 = sorted[Math.floor(sorted.length * 0.5)];
+      const p95 = sorted[Math.floor(sorted.length * 0.95)];
+      const max = sorted[sorted.length - 1];
 
       m3BenchMetrics.style.display = 'grid';
       m3BenchMetrics.innerHTML = [
@@ -1111,6 +1360,10 @@ LIMIT 4;`;
       ]
         .map((m) => `<div class="stat-cell"><div class="label">${esc(m.label)}</div><div class="val">${esc(m.val)}</div></div>`)
         .join('');
+
+      m3ChartsWrap.style.display = 'block';
+      renderSeriesChart(rawTimes, p50, p95, max);
+      renderCompareChart(p50, p95);
     }
 
     async function runMod4View() {
@@ -1204,6 +1457,7 @@ LIMIT 4;`;
     btnUnloadAll4.addEventListener('click', async () => {
       await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector, pg_trgm, citext, pgcrypto;`);
       m3BenchMetrics.style.display = 'none';
+      m3ChartsWrap.style.display = 'none';
       m3ExplainWrap.style.display = 'none';
       await renderMod2RegistryAndVector();
     });
@@ -1226,6 +1480,7 @@ LIMIT 4;`;
     btnUnloadVector.addEventListener('click', async () => {
       await db.exec(`DROP TABLE IF EXISTS sys_docs; DROP EXTENSION IF EXISTS vector;`);
       m3BenchMetrics.style.display = 'none';
+      m3ChartsWrap.style.display = 'none';
       m3ExplainWrap.style.display = 'none';
       await renderMod2RegistryAndVector();
     });
@@ -1276,6 +1531,7 @@ LIMIT 4;`;
       lastLsnBefore = '-';
       lastLsnAfter = '-';
       m3BenchMetrics.style.display = 'none';
+      m3ChartsWrap.style.display = 'none';
       m3ExplainWrap.style.display = 'none';
       await runMod1();
       await renderMod2RegistryAndVector();
